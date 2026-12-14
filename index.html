@@ -45,6 +45,11 @@ td:last-child{text-align:right;color:var(--mu);font-size:13px}.ko td:nth-child(2
 
 <details class="c"><summary><b>Come si usa</b></summary>
 <p class="n">1. Scegli pellicola, ottica e i tempi della tua fotocamera.<br>2. Con l'app Fotocamera scatta una foto alla scena, poi qui tocca «Scegli l'ultima foto».<br>3. Il calcolo parte da solo: ogni riga è un'esposizione equivalente, scegli diaframma e tempo e impostali sulla fotocamera.<br>4. Tocca un punto della foto per misurare solo quello (utile con il controluce).</p></details>
+<div class="c"><h2>Preset</h2>
+<select id="pre"></select>
+<div class="r" style="margin-top:8px"><input id="pname" placeholder="Nome, es. FM2 · Portra 400 · 50mm" maxlength="40" style="flex:1"><button id="psave" class="go" style="flex:0 0 auto;padding:10px 16px">Salva</button></div>
+<div class="r" style="margin-top:8px"><button id="pdel" class="go alt hide">Elimina preset</button></div>
+<div class="n" id="pmsg">Salva la combinazione attuale di pellicola, ottica e tempi della macchina: si riapre da sola l'ultima usata.</div></div>
 <div class="c"><h2>Pellicola</h2>
 <select id="film"></select>
 <div id="cw" class="hide"><label>ISO personalizzato</label><input id="ciso" type="number" inputmode="numeric" value="400" min="6"></div>
@@ -139,6 +144,20 @@ function tab(a){mode=a?"p":"c";$("m1").classList.toggle("hide",!a);$("m2").class
  render()}
 $("b1").onclick=()=>tab(true);$("b2").onclick=()=>tab(false);
 ["film","ciso","comp","fl","fmax","fmin","sfast","sslow","cond"].forEach(i=>$(i).oninput=render);
+const PK=["ciso","comp","fl","fmax","fmin","sfast","sslow"];
+const ST={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+let PR=ST.get("fm_presets",[]),delArm=0;
+function drawPre(sel){const s=$("pre");s.innerHTML="";s.add(new Option("— nessun preset —",""));PR.forEach((p,i)=>s.add(new Option(p.name,i)));s.value=sel==null?"":String(sel);$("pdel").classList.toggle("hide",s.value==="")}
+function applyPre(i){const p=PR[i];if(!p)return;const fi=FILMS.findIndex(f=>f[0]===p.film);if(fi>=0)$("film").value=fi;PK.forEach(k=>{if(p[k]!=null)$(k).value=p[k]});render()}
+$("pre").onchange=()=>{const v=$("pre").value;$("pdel").classList.toggle("hide",v==="");if(v==="")return;applyPre(+v);ST.set("fm_last",PR[+v].name);$("pmsg").textContent="Preset caricato."};
+$("psave").onclick=()=>{const f=FILMS[$("film").value];let name=$("pname").value.trim()||`${f[1]?f[0]:"ISO "+iso()} · ${$("fl").value}mm f/${$("fmax").value}`;
+ const p={name,film:f[0]};PK.forEach(k=>p[k]=$(k).value);
+ let i=PR.findIndex(x=>x.name===name);if(i>=0)PR[i]=p;else{PR.push(p);i=PR.length-1}
+ if(!ST.set("fm_presets",PR)){$("pmsg").textContent="Non riesco a salvare su questo browser.";return}
+ ST.set("fm_last",name);drawPre(i);$("pname").value="";$("pmsg").textContent="Salvato: "+name};
+$("pdel").onclick=()=>{const b=$("pdel");if(!delArm){delArm=1;b.textContent="Tocca ancora per eliminare";setTimeout(()=>{delArm=0;b.textContent="Elimina preset"},3000);return}
+ delArm=0;b.textContent="Elimina preset";const i=+$("pre").value;PR.splice(i,1);ST.set("fm_presets",PR);ST.set("fm_last","");drawPre(null);$("pmsg").textContent="Preset eliminato."};
+(function(){const last=ST.get("fm_last",""),i=PR.findIndex(p=>p.name===last);drawPre(i>=0?i:null);if(i>=0)applyPre(i)})();
 const num=s=>{if(!s)return NaN;const m=s.split("/");return m.length===2?m[0]/m[1]:parseFloat(s)};
 (function(){const q=new URLSearchParams(location.search),t=num(q.get("t")),n=num(q.get("n")),i=num(q.get("iso"));
  if(t>0&&n>0){evPhoto=lg(n*n/t)-lg((i||100)/100);$("info").textContent=`Dati ricevuti: f/${n} · ${fmtT(t)} · ISO ${i||"?"}.`;history.replaceState(null,"",location.pathname)}})();

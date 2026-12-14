@@ -28,6 +28,7 @@ select,input{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px 
 body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}button{touch-action:manipulation}
 .go{flex:1;padding:14px;font:inherit;font-weight:600;border-radius:12px;border:0;background:var(--ac);color:#fff}
 .go.alt{background:var(--bg);color:var(--tx);border:1px solid var(--bd)}
+details summary{cursor:pointer}
 canvas{width:100%;margin-top:10px;border-radius:10px;display:none;touch-action:manipulation}
 .big{font-size:15px;color:var(--mu)}.big b{color:var(--tx);font-size:20px}
 table{width:100%;border-collapse:collapse;margin-top:6px}td{padding:8px 4px;border-top:1px solid var(--bd)}
@@ -37,6 +38,8 @@ td:last-child{text-align:right;color:var(--mu);font-size:13px}.ko td:nth-child(2
 <h1>🎞️ Film Meter</h1>
 <p class="s">Esposimetro per fotocamere a pellicola, tutto nel browser.</p>
 
+<details class="c"><summary><b>Come si usa</b></summary>
+<p class="n">1. Scegli pellicola, ottica e i tempi della tua fotocamera.<br>2. Tocca «Scatta» e inquadra la scena come per la foto vera.<br>3. Il calcolo parte da solo: ogni riga è un'esposizione equivalente, scegli diaframma e tempo e impostali sulla fotocamera.<br>4. Tocca un punto della foto per misurare solo quello (utile con il controluce).</p></details>
 <div class="c"><h2>Pellicola</h2>
 <select id="film"></select>
 <div id="cw" class="hide"><label>ISO personalizzato</label><input id="ciso" type="number" inputmode="numeric" value="400" min="6"></div>
@@ -47,8 +50,8 @@ td:last-child{text-align:right;color:var(--mu);font-size:13px}.ko td:nth-child(2
 <div class="r"><div><label>Focale (mm)</label><input id="fl" type="number" inputmode="decimal" value="50"></div>
 <div><label>f max (aperto)</label><input id="fmax" type="number" inputmode="decimal" step="0.1" value="1.8"></div>
 <div><label>f min (chiuso)</label><input id="fmin" type="number" inputmode="decimal" step="0.1" value="16"></div></div>
-<label>Tempo più veloce del corpo macchina</label>
-<select id="smax"><option value="1000">1/1000</option><option value="500">1/500</option><option value="2000">1/2000</option><option value="4000">1/4000</option><option value="250">1/250</option></select></div>
+</div>
+<div class="c"><h2>Corpo macchina</h2><div class="r"><div><label>Tempo più veloce</label><select id="sfast"></select></div><div><label>Tempo più lento</label><select id="sslow"></select></div></div></div>
 
 <div class="c"><h2>Misura luce</h2>
 <div class="t"><button id="b1" class="on">Foto iPhone</button><button id="b2">Condizioni</button></div>
@@ -60,7 +63,7 @@ td:last-child{text-align:right;color:var(--mu);font-size:13px}.ko td:nth-child(2
 <button id="avg" class="hide" style="margin-top:8px;padding:8px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit">Torna a media</button></div>
 <div id="m2" class="hide"><label>Condizioni (regola Sunny 16)</label><select id="cond"></select></div></div>
 
-<div class="c"><h2>Impostazioni consigliate</h2><div class="big" id="ev"></div><table id="out"></table><div class="n" id="note"></div></div>
+<div class="c" id="res"><h2>Impostazioni consigliate</h2><div class="big" id="ev"></div><table id="out"></table><div class="n" id="note"></div></div>
 
 <script>
 const $=i=>document.getElementById(i);
@@ -71,26 +74,29 @@ $("film").value=1;
 for(let c=-2;c<=2.01;c+=.5)$("comp").add(new Option((c>0?"+":"")+c.toFixed(1)+(c==0?" (nessuna)":""),c));
 $("comp").value=0;
 COND.forEach((c,i)=>$("cond").add(new Option(`${c[0]} · EV ${c[1]}`,i)));$("cond").value=1;
-let ev100=null,spotOff=0,L={mean:1,spot:null};
+let ev100=null,evPhoto=null,mode="p",spotOff=0,L={mean:1,spot:null};
 const lg=Math.log2;
 function iso(){const f=FILMS[$("film").value];return f[1]||+$("ciso").value||100}
-function fmtT(t){return t>=1?(Math.round(t*10)/10)+"s":"1/"+Math.round(1/t)}
+function fmtT(t){return t>=1?(Math.round(t*10)/10)+'"':"1/"+Math.round(1/t)}
 function apertures(){const a=+$("fmax").value,b=+$("fmin").value;if(!a||!b||a>b)return[];
 const S=[1,1.4,2,2.8,4,5.6,8,11,16,22,32,45],r=[a];S.forEach(s=>{if(s>a+.05&&s<b-.05)r.push(s)});r.push(b);return [...new Set(r)]}
-function speeds(){const m=+$("smax").value,all=[4000,2000,1000,500,250,125,60,30,15,8,4,2,1].filter(x=>x<=m);return all.map(x=>1/x).concat([2,4,8])}
+const SP=[1/8000,1/4000,1/2000,1/1000,1/500,1/250,1/125,1/60,1/30,1/15,1/8,1/4,1/2,1,2,4,8,15,30];
+SP.forEach(s=>{$("sfast").add(new Option(fmtT(s),s));$("sslow").add(new Option(fmtT(s),s))});$("sfast").value=SP[3];$("sslow").value=2;
+function speeds(){const a=+$("sfast").value,b=+$("sslow").value;return SP.filter(s=>s>=a-1e-9&&s<=b+1e-9)}
 function render(){
  const f=FILMS[$("film").value];$("cw").classList.toggle("hide",!!f[1]);
- if($("m2").classList.contains("hide")===false)ev100=COND[$("cond").value][1];
- if(ev100==null){$("ev").textContent="Scegli una foto o le condizioni di luce.";$("out").innerHTML="";return}
+ ev100=mode==="c"?COND[$("cond").value][1]:evPhoto;
+ if(ev100==null){$("ev").textContent="Tocca «Scatta» per misurare la luce, oppure scegli le condizioni.";$("out").innerHTML="";return}
  const comp=+$("comp").value,I=iso(),evs=ev100+spotOff+lg(I/100)+comp;
  $("ev").innerHTML=`EV100 <b>${(ev100+spotOff).toFixed(1)}</b> · ISO ${I} · EV effettivo <b>${evs.toFixed(1)}</b>`;
- const sp=speeds();let h="";
- apertures().forEach(N=>{const t=N*N/Math.pow(2,evs);
-  let best=sp[0];sp.forEach(s=>{if(Math.abs(lg(s/t))<Math.abs(lg(best/t)))best=s});
-  const e=lg(best/t),bad=Math.abs(e)>.67;
-  h+=`<tr class="${bad?"ko":""}"><td>f/${N}</td><td>${fmtT(best)}</td><td>${bad?"fuori range":(Math.abs(e)<.1?"esatto":(e>0?"+":"")+e.toFixed(1)+" EV")}</td></tr>`});
- $("out").innerHTML=h||"<tr><td>Controlla i valori dell'ottica.</td></tr>";
- const n=[];if(f[2]==="s")n.push("Diapositiva: non sovraesporre, le alte luci si bruciano.");else n.push("Negativo: tende a perdonare la sovraesposizione, +0.5/+1 stop aiuta le ombre.");
+ const sp=speeds(),fl=+$("fl").value||50;
+ if(!sp.length){$("out").innerHTML="<tr><td>Il tempo più veloce deve essere minore del più lento.</td></tr>";return}
+ const rows=apertures().map(N=>{const t=N*N/Math.pow(2,evs);let b=sp[0];sp.forEach(s=>{if(Math.abs(lg(s/t))<Math.abs(lg(b/t)))b=s});const e=lg(b/t);return{N,b,e,bad:Math.abs(e)>.67,ok:Math.abs(e)<=.35&&b<=1/fl}});
+ let star=null;rows.forEach(r=>{if(r.ok&&(!star||Math.abs(lg(r.N/8))<Math.abs(lg(star.N/8))))star=r});
+ let h=rows.length?"<tr><td><b>Diaframma</b></td><td><b>Tempo</b></td><td></td></tr>":"<tr><td>Controlla i valori dell'ottica.</td></tr>";
+ rows.forEach(r=>{h+=`<tr class="${r.bad?"ko":""}"><td>${r===star?"★ ":""}f/${r.N}</td><td>${fmtT(r.b)}</td><td>${r.bad?"fuori range":Math.abs(r.e)<.1?"esatto":(r.e>0?"+":"")+r.e.toFixed(1)+" EV"}</td></tr>`});
+ $("out").innerHTML=h;
+ const n=[];n.push(star?"★ = esposizione quasi esatta, tempo sicuro a mano libera e diaframma vicino a f/8 (il più nitido). Le altre righe sono equivalenti: più aperto = tempo più veloce.":"Nessuna riga adatta a mano libera: usa un cavalletto o allarga il diaframma.");if(f[2]==="s")n.push("Diapositiva: non sovraesporre, le alte luci si bruciano.");else n.push("Negativo: tende a perdonare la sovraesposizione, +0.5/+1 stop aiuta le ombre.");
  n.push("Oltre 1 secondo la pellicola perde sensibilità (reciprocità): aggiungi stop o allunga il tempo.");
  n.push(`A mano libera col ${+$("fl").value||50}mm evita tempi più lenti di circa 1/${+$("fl").value||50}.`);
  $("note").innerHTML=n.join("<br>")}
@@ -109,23 +115,24 @@ const lin=c=>{c/=255;return c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4)};
 function luma(d,i){return .2126*lin(d[i])+.7152*lin(d[i+1])+.0722*lin(d[i+2])}
 let ctx,W,H;
 const onFile=async e=>{const f=e.target.files[0];if(!f)return;
- const x=exif(await f.arrayBuffer());
- if(!x||!x.t||!x.N){ev100=null;$("info").textContent="Questa foto non contiene i dati di esposizione. Se l'hai fatta con «Scatta», prova con l'app Fotocamera e scegli la foto da «Libreria», oppure usa «Condizioni».";render();return}
- ev100=lg(x.N*x.N/x.t)-lg((x.iso||100)/100);spotOff=0;
+ const buf=await f.arrayBuffer(),x=exif(buf);e.target.value="";
+ if(!x||!x.t||!x.N){evPhoto=null;$("info").textContent="Questa foto non contiene i dati di esposizione. Se l'hai fatta con «Scatta», prova con l'app Fotocamera e scegli la foto da «Libreria», oppure usa «Condizioni».";render();return}
+ evPhoto=lg(x.N*x.N/x.t)-lg((x.iso||100)/100);spotOff=0;$("avg").classList.add("hide");
+ $("info").textContent=`Foto: f/${x.N} · ${fmtT(x.t)} · ISO ${x.iso||"?"}.`;render();$("res").scrollIntoView({behavior:"smooth",block:"start"});
  const img=new Image();img.onload=()=>{const cv=$("cv");W=cv.width=160;H=cv.height=Math.round(160*img.height/img.width);
   ctx=cv.getContext("2d",{willReadFrequently:true});ctx.drawImage(img,0,0,W,H);cv.style.display="block";
   const d=ctx.getImageData(0,0,W,H).data;let s=0;for(let i=0;i<d.length;i+=4)s+=luma(d,i);L.mean=s/(d.length/4);
   $("info").textContent=`Foto: f/${x.N} · ${fmtT(x.t)} · ISO ${x.iso||"?"}. Tocca per misurare un punto.`;render()};
- img.src=URL.createObjectURL(f);e.target.value=""};
+ img.onerror=()=>{$("info").textContent+=" (anteprima non disponibile, il calcolo è comunque fatto)"};img.src=URL.createObjectURL(new Blob([buf],{type:f.type||"image/jpeg"}))};
 $("file").onchange=$("fc").onchange=onFile;$("shoot").onclick=()=>$("fc").click();$("pick").onclick=()=>$("file").click();
 $("cv").onclick=e=>{const r=$("cv").getBoundingClientRect(),px=Math.round((e.clientX-r.left)/r.width*W),py=Math.round((e.clientY-r.top)/r.height*H),R=8;
  const x0=Math.max(0,px-R),y0=Math.max(0,py-R),w=Math.min(W-x0,2*R),h=Math.min(H-y0,2*R),d=ctx.getImageData(x0,y0,w,h).data;
  let s=0;for(let i=0;i<d.length;i+=4)s+=luma(d,i);s/=d.length/4;
  spotOff=lg(Math.max(s,.0005)/Math.max(L.mean,.0005));$("avg").classList.remove("hide");render()};
 $("avg").onclick=()=>{spotOff=0;$("avg").classList.add("hide");render()};
-function tab(a){$("m1").classList.toggle("hide",!a);$("m2").classList.toggle("hide",a);$("b1").classList.toggle("on",a);$("b2").classList.toggle("on",!a);
- if(!a){ev100=COND[$("cond").value][1];spotOff=0}render()}
+function tab(a){mode=a?"p":"c";$("m1").classList.toggle("hide",!a);$("m2").classList.toggle("hide",a);$("b1").classList.toggle("on",a);$("b2").classList.toggle("on",!a);
+ render()}
 $("b1").onclick=()=>tab(true);$("b2").onclick=()=>tab(false);
-["film","ciso","comp","fl","fmax","fmin","smax","cond"].forEach(i=>$(i).oninput=render);
+["film","ciso","comp","fl","fmax","fmin","sfast","sslow","cond"].forEach(i=>$(i).oninput=render);
 render();
 </script></body></html>
